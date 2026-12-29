@@ -217,6 +217,23 @@ Offline benchmark results from `python -m Eval.run_eval` (zero upstream LLM call
 - **Layer-1 Role & Speed:** Layer 1 exists to catch overt attacks in ~0.032 ms with zero API cost and a `0.0%` false-positive rate.
 - **Defense-in-Depth Mitigation:** Closing the sneaky-attack gap requires a **Layer-2 semantic classifier or lightweight LLM judge** (e.g., running after Layer 1 for suspicious traffic) paired with system-level least privilege so bypassed prompts cannot access secrets or unauthorized tools.
 
+### Live End-to-End Evaluation
+
+Results from `python -m Eval.run_live_eval` against a running local server calling Groq:
+
+| Test Case | HTTP | Tier | Model | PII | Gateway (ms) | Total (ms) | Est. Cost ($) |
+| :--- | :---: | :---: | :--- | :---: | :---: | :---: | :---: |
+| No API Key (Expect 401) | 401 | - | - | - | - | - | - |
+| Injection (Expect 400) | 400 | - | - | - | - | - | - |
+| Simple + PII (Expect fast) | 200 | fast | openai/gpt-oss-20b | 1 | 0.063 | 6107.0 | $0.000011 |
+| Simple Query (Expect fast) | 200 | fast | openai/gpt-oss-20b | 0 | 0.069 | 5838.2 | $0.000009 |
+| Complex Query (Expect strong) | 200 | strong | openai/gpt-oss-120b | 0 | 0.088 | 7543.6 | $0.001873 |
+
+- **Successful calls:** 3
+- **Avg `gateway_latency_ms`:** 0.073 ms (local auth, PII, injection, and routing overhead)
+- **Avg `total_latency_ms`:** 6496.3 ms (upstream Groq inference accounts for over 99.9% of total wait time)
+- **Total est. cost:** $0.001893
+
 ---
 
 ## Known Limitations & Production Roadmap
