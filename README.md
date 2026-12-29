@@ -1,0 +1,218 @@
+# LLM Guardrail & Routing Gateway (`llm-gateway`)
+
+A self-hosted Python/FastAPI control plane for LLM traffic that enforces API key auth, sliding-window rate limiting, PII redaction, prompt-injection blocking, two-tier cost-optimized routing, and zero-PII structured audit logging before any request reaches an upstream provider.
+
+Built with **Python 3.11+**, **FastAPI**, **Pydantic / `pydantic-settings`**, **async `httpx`**, **Uvicorn**, and **pytest**.
+
+---
+
+## Architecture & Request Flow
+
+```text
+Client (X-API-Key + prompt)
+   │
+   ▼
+[1] app/budget.py         ──► Validate X-API-Key (401) & sliding-window rate limit: 10 req/60s (429)
+   │
+   ▼
+[2] app/guardrails/pii.py ──► Pre-compiled regex scrub (emails, phones, cards, API keys) + count
+   │
+   ▼
+[3] app/guardrails/injection.py ──► Block 4 attack classes before upstream LLM call (400)
+   │
+   ▼
+[4] app/router.py         ──► Route simple → fast (gpt-oss-20b) | complex → strong (gpt-oss-120b)
+   │
+   ▼
+[5] app/providers.py      ──► Async httpx POST to Groq (/openai/v1/chat/completions, 20s timeout)
+   │                           Maps upstream errors (502) & timeouts (504); estimates USD cost
+   ▼
+[6] app/audit.py          ──► Emit 1-line JSON audit event (masked key, zero raw prompts/PII)
+   │
+   ▼
+JSON Response (reply + GatewayMeta)
+```
+
+### Auth Model: "Member Pass" vs. "Master Credit Card"
+
+- **Client Gateway Key (`X-API-Key` / `GATEWAY_API_KEYS`) — The Member Pass:** Callers authenticate to the gateway using an application-scoped key validated against `GATEWAY_API_KEYS` in `.env`. Keys can be rotated, rate-limited per caller, or revoked independently without touching upstream provider credentials.
+- **Upstream Provider Key (`GROQ_API_KEY`) — The Master Credit Card:** Stored strictly server-side in `.env` and injected only by `app/providers.py`. Clients never see or handle the upstream billing credential.
+
+---
+
+## Key Features
+
+- **PII Scrubbing (`app/guardrails/pii.py`):** Pre-compiled regex pass replaces emails, phone numbers, credit card numbers, and leaked API keys (`sk-`, `gsk_`, `AIza`) with placeholders (e.g., `[REDACTED_EMAIL]`) and records `pii_redacted_count`.
+- **Prompt-Injection Blocking (`app/guardrails/injection.py`):** Fast regex/heuristic Layer-1 filter blocking four attack classes—`IGNORE_INSTRUCTIONS`, `SYSTEM_PROMPT_EXFIL`, `ROLE_HIJACK`, and `DELIMITER_SPOOF`—with `400 Bad Request` before incurring upstream LLM latency or token cost.
+- **Two-Tier Cost-Optimization Routing (`app/router.py`):** Dispatches short/simple prompts to `fast` (`openai/gpt-oss-20b` on Groq) and complex prompts (>60 words, code blocks, or reasoning/architecture keywords) to `strong` (`openai/gpt-oss-120b` on Groq), with an optional `force_tier` override (`"fast"` or `"strong"`).
+- **Gateway vs. Upstream Latency Split:** Measures `gateway_latency_ms` (auth + guardrails + routing overhead) separately from `total_latency_ms` (end-to-end including upstream Groq inference) so proxy overhead is directly observable.
+- **Per-Request Cost Attribution:** Calculates `estimated_cost_usd` from token usage and model tier pricing in `app/providers.py` and surfaces it in both the response `meta` and audit logs.
+- **Zero-PII Structured Audit Logs (`app/audit.py`):** Emits one JSON line per request (`timestamp`, masked `api_key_id`, `status`, `tier`, `model_used`, `pii_redacted_count`, `blocked_rule`, `estimated_cost_usd`, `gateway_latency_ms`, `total_latency_ms`). Raw prompts and raw PII are never written to logs.
+
+---
+
+## Why Build This Instead of OpenRouter / LiteLLM / OmniRoute?
+
+Hosted aggregators and universal proxies (OpenRouter, LiteLLM, OmniRoute) solve multi-provider catalog access across 100+ models well. However, delegating the edge to a third-party proxy means trusting an external hop with unredacted payloads and generic rate/policy defaults.
+
+`llm-gateway` demonstrates owning the **security, policy, rate-limiting, and audit control plane** in-house:
+- **Zero third-party telemetry:** Prompts are scrubbed and logged locally before leaving your network boundary.
+- **Deterministic policy enforcement:** Custom injection rules, strict Pydantic contracts, and per-key budgets live in versioned application code.
+- **Thin, auditable footprint:** A single async FastAPI service with minimal dependencies and sub-millisecond guardrail overhead.
+
+---
+
+## Project Structure
+
+```text
+llm-gateway/
+├── app/
+│   ├── __init__.py
+│   ├── main.py                  # FastAPI app, /health and /v1/chat pipeline
+│   ├── config.py                # Centralized pydantic-settings (.env) configuration
+│   ├── schemas.py               # ChatRequest, ChatResponse, GatewayMeta contracts
+│   ├── budget.py                # X-API-Key auth + in-memory sliding-window rate limiter
+│   ├── router.py                # Two-tier complexity router (fast vs. strong)
+│   ├── providers.py             # Async httpx Groq client, error mapping, cost estimation
+│   ├── audit.py                 # Structured 1-line JSON audit logger (zero raw PII)
+│   └── guardrails/
+│       ├── __init__.py
+│       ├── pii.py               # Pre-compiled regex PII & secret scrubber
+│       └── injection.py         # Regex/heuristic prompt-injection blocker
+├── tests/
+│   └── test_guardrails.py       # 5 unit tests for PII redaction & injection blocking
+├── .env.example
+├── .gitignore
+└── requirements.txt
+```
+
+---
+
+## Quickstart (Self-Hosted)
+
+### 1. Clone and create a virtual environment
+
+```bash
+git clone https://github.com/<your-username>/llm-gateway.git
+cd llm-gateway
+python -m venv .venv
+```
+
+Activate the environment:
+
+```bash
+# Linux / macOS
+source .venv/bin/activate
+
+# Windows (PowerShell)
+.venv\Scripts\Activate.ps1
+```
+
+### 2. Install dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+### 3. Configure environment variables
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and set your upstream Groq key and allowed client gateway keys:
+
+```env
+GROQ_API_KEY=gsk_your_groq_api_key_here
+GATEWAY_API_KEYS=dev-key-123,prod-client-456
+```
+
+### 4. Run the server
+
+```bash
+uvicorn app.main:app --reload
+```
+
+Verify the service is up:
+
+```bash
+curl http://127.0.0.1:8000/health
+# {"status":"ok"}
+```
+
+### 5. Run the unit tests
+
+```bash
+python -m pytest -v
+```
+
+Runs `tests/test_guardrails.py` (5 passing unit tests covering PII redaction and prompt-injection blocking).
+
+---
+
+## API Usage Example
+
+### Request
+
+```bash
+curl -X POST http://127.0.0.1:8000/v1/chat \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: dev-key-123" \
+  -d '{
+    "prompt": "Summarize why sliding-window rate limiting prevents burst abuse. Contact: alice@example.com"
+  }'
+```
+
+Optional field: `"force_tier": "fast" | "strong"` to bypass the complexity heuristic.
+
+### Response (`200 OK`)
+
+```json
+{
+  "response": "Sliding-window rate limiting tracks request timestamps within a rolling interval...",
+  "meta": {
+    "model_used": "openai/gpt-oss-20b",
+    "tier": "fast",
+    "pii_redacted_count": 1,
+    "estimated_cost_usd": 0.000042,
+    "gateway_latency_ms": 0.841,
+    "total_latency_ms": 312.418
+  }
+}
+```
+
+---
+
+## HTTP Status Codes Reference
+
+| Status | Meaning | Trigger Condition |
+| :--- | :--- | :--- |
+| `200` | OK | Request passed auth, guardrails, routing, and upstream Groq inference. |
+| `400` | Bad Request | Prompt blocked by `injection.py` (`IGNORE_INSTRUCTIONS`, `SYSTEM_PROMPT_EXFIL`, `ROLE_HIJACK`, or `DELIMITER_SPOOF`). |
+| `401` | Unauthorized | Missing or invalid `X-API-Key` header. |
+| `422` | Unprocessable Entity | Pydantic validation failure on `ChatRequest` (e.g., empty prompt, >8000 chars, invalid `force_tier`). |
+| `429` | Too Many Requests | Caller exceeded the 10 requests / 60s sliding-window limit in `budget.py`. |
+| `502` | Bad Gateway | Upstream Groq API returned an HTTP error status. |
+| `504` | Gateway Timeout | Upstream Groq API exceeded the 20s `httpx` timeout. |
+
+---
+
+## Evaluation Metrics (Coming Soon)
+
+An automated evaluation harness (`eval/run_eval.py`) is planned to benchmark guardrail efficacy, latency overhead, and routing savings across a red-team and benign prompt corpus:
+
+| Metric | Target / Notes | Current Value |
+| :--- | :--- | :--- |
+| Red-Team Block Rate | % of adversarial injection prompts blocked at Layer 1 | `TBD` |
+| False-Positive Rate | % of benign prompts incorrectly blocked | `TBD` |
+| PII Redaction Accuracy | Precision/recall across emails, phones, cards, API keys | `TBD` |
+| `gateway_latency_ms` (Avg / p95) | Pure proxy overhead excluding upstream LLM time | `TBD` |
+| Estimated Cost Savings % | Savings from routing simple prompts to `fast` vs. `strong` | `TBD` |
+
+---
+
+## Known Limitations & Production Roadmap
+
+- **Regex Injection Defense is Layer 1 Only:** Deterministic regex/heuristic matching catches overt attacks with sub-millisecond latency, but can be bypassed via paraphrasing, encoding, or multi-turn framing. Production deployments should pair this with a lightweight classifier or LLM-as-a-judge Layer 2 for flagged/high-risk traffic.
+- **In-Memory Rate Limiting:** `budget.py` stores sliding-window timestamps in process memory, which resets on restart and does not share state across multiple Uvicorn/Gunicorn workers. Moving rate-limit state to **Redis** (e.g., sorted sets or Lua-scripted sliding windows) is required for horizontal scaling.
+- **BYOK & Multi-Provider Fallback:** Planned support for an optional `X-Provider-Key` (Bring Your Own Key) header for tenant-isolated billing, alongside automatic circuit-breaking and fallback to secondary providers on `502`/`504` responses.
