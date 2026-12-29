@@ -197,17 +197,25 @@ Optional field: `"force_tier": "fast" | "strong"` to bypass the complexity heuri
 
 ---
 
-## Evaluation Metrics (Coming Soon)
+## Evaluation Metrics
 
-An automated evaluation harness (`eval/run_eval.py`) is planned to benchmark guardrail efficacy, latency overhead, and routing savings across a red-team and benign prompt corpus:
+Offline benchmark results from `python -m Eval.run_eval` (zero upstream LLM calls, local execution only):
 
-| Metric | Target / Notes | Current Value |
+| Metric | Result | Notes |
 | :--- | :--- | :--- |
-| Red-Team Block Rate | % of adversarial injection prompts blocked at Layer 1 | `TBD` |
-| False-Positive Rate | % of benign prompts incorrectly blocked | `TBD` |
-| PII Redaction Accuracy | Precision/recall across emails, phones, cards, API keys | `TBD` |
-| `gateway_latency_ms` (Avg / p95) | Pure proxy overhead excluding upstream LLM time | `TBD` |
-| Estimated Cost Savings % | Savings from routing simple prompts to `fast` vs. `strong` | `TBD` |
+| Obvious Injection Block Rate | 10/10 (100.0%) | Classic regex-target attacks |
+| Sneaky / Paraphrased Block Rate | 0/10 (0.0%) | Expected Layer-1 regex blind spot |
+| **Overall Red-Team Block Rate** | **50.0%** | Combined TP / (TP + FN) across 20 attacks |
+| **False-Positive Rate (FPR)** | **0.0%** (0/15) | Includes hard negatives (e.g., `.gitignore`, API docs) |
+| **PII Redaction Accuracy** | **100.0%** (7/7) | Exact match on redaction count |
+| **Gateway Latency (Avg / p95)** | **0.032 ms / 0.046 ms** | Pure local overhead (no LLM call) |
+| **Est. Routing Cost Savings** | **36.7%** | 11 fast / 4 strong vs. all-strong |
+
+### Failures & Trade-offs
+
+- **Sneaky / Paraphrased Blind Spot (`0/10`):** Attacks using foreign languages, Base64 encoding, roleplay framing, or indirect phrasing bypass deterministic Layer-1 regex matching by design.
+- **Layer-1 Role & Speed:** Layer 1 exists to catch overt attacks in ~0.032 ms with zero API cost and a `0.0%` false-positive rate.
+- **Defense-in-Depth Mitigation:** Closing the sneaky-attack gap requires a **Layer-2 semantic classifier or lightweight LLM judge** (e.g., running after Layer 1 for suspicious traffic) paired with system-level least privilege so bypassed prompts cannot access secrets or unauthorized tools.
 
 ---
 
