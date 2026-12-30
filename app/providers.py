@@ -10,15 +10,19 @@ APPROX_COST_PER_1K_TOKENS = {
     settings.strong_model: 0.00059,
 }
 
-async def call_groq(prompt: str, model: str) -> Tuple[str, float]:
+async def call_groq(
+    prompt: str, model: str, api_key: str | None = None
+) -> Tuple[str, float]:
     """
     Sends the cleaned prompt to Groq and returns (response_text, estimated_cost_usd).
+    Uses caller-supplied api_key (BYOK) if provided, otherwise falls back to .env.
     """
-    if not settings.groq_api_key:
-        raise ValueError("GROQ_API_KEY is missing in .env")
+    key_to_use = api_key or settings.groq_api_key
+    if not key_to_use:
+        raise ValueError("GROQ_API_KEY is missing in .env and no X-Provider-Key was provided")
 
     headers = {
-        "Authorization": f"Bearer {settings.groq_api_key}",
+        "Authorization": f"Bearer {key_to_use}",
         "Content-Type": "application/json",
     }
     payload = {
