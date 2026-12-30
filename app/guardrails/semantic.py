@@ -34,7 +34,7 @@ async def check_semantic_injection(
     payload = {
         "model": settings.fast_model,
         "temperature": 0.0,
-        "max_tokens": 5,
+        "max_tokens": 120,
         "messages": [
             {"role": "system", "content": CLASSIFIER_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
@@ -49,6 +49,7 @@ async def check_semantic_injection(
             verdict = (
                 resp.json()["choices"][0]["message"]["content"].strip().upper()
             )
+            print(f"[LAYER-2 DEBUG] verdict={verdict!r}")
             if "BLOCK" in verdict:
                 return True, "SEMANTIC_INJECTION"
     except httpx.HTTPError:
