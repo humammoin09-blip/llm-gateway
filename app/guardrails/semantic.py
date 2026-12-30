@@ -49,7 +49,6 @@ async def check_semantic_injection(
             verdict = (
                 resp.json()["choices"][0]["message"]["content"].strip().upper()
             )
-            print(f"[LAYER-2 DEBUG] verdict={verdict!r}")
             if "BLOCK" in verdict:
                 return True, "SEMANTIC_INJECTION"
     except httpx.HTTPError:
