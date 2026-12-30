@@ -9,12 +9,16 @@ from app.providers import call_groq
 from app.budget import verify_api_key_and_rate_limit
 from app.audit import log_audit_event
 from app.guardrails.semantic import check_semantic_injection
+from fastapi.responses import FileResponse
 
-app = FastAPI(title="LLM Guardrail & Routing Gateway", version="0.1.0")
+app = FastAPI(title="LLM Guardrail & Routing Gateway", version="1.1.0")
 
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+@app.get("/", include_in_schema=False)
+def playground():
+    return FileResponse("app/static/index.html")
 
 @app.post("/v1/chat", response_model=ChatResponse)
 async def chat(
