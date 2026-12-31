@@ -125,8 +125,25 @@
           <input id="apiKey" type="text" placeholder="e.g. dev-key-123" value="dev-key-123" />
         </div>
         <div>
-          <label for="providerKey">Your Groq Key (optional BYOK <code>X-Provider-Key</code>)</label>
-          <input id="providerKey" type="password" placeholder="gsk_... (never logged)" />
+          <label for="providerKey">Your Provider Key (optional BYOK <code>X-Provider-Key</code>)</label>
+          <input id="providerKey" type="password" placeholder="gsk_... / sk-... (never logged)" />
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label for="provider">Provider (optional)</label>
+          <select id="provider">
+            <option value="">Default (Groq auto-route)</option>
+            <option value="groq">Groq</option>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic (Claude)</option>
+            <option value="gemini">Google Gemini</option>
+          </select>
+        </div>
+        <div>
+          <label for="model">Model (optional, e.g. gpt-4o)</label>
+          <input id="model" type="text" placeholder="Leave blank for auto-routing" />
         </div>
       </div>
 
@@ -180,6 +197,8 @@
       const prompt = promptEl.value.trim();
       const apiKey = document.getElementById("apiKey").value.trim();
       const providerKey = document.getElementById("providerKey").value.trim();
+      const provider = document.getElementById("provider").value.trim();
+      const model = document.getElementById("model").value.trim();
       if (!prompt) return;
 
       sendBtn.disabled = true;
@@ -192,12 +211,18 @@
       if (apiKey) headers["X-API-Key"] = apiKey;
       if (providerKey) headers["X-Provider-Key"] = providerKey;
 
+      const payload = { prompt };
+      if (provider && model) {
+        payload.provider = provider;
+        payload.model = model;
+      }
+
       const t0 = performance.now();
       try {
         const res = await fetch("/v1/chat", {
           method: "POST",
           headers,
-          body: JSON.stringify({ prompt })
+          body: JSON.stringify(payload)
         });
         const clientMs = (performance.now() - t0).toFixed(1);
         const data = await res.json();
