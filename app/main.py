@@ -5,7 +5,7 @@ from app.schemas import ChatRequest, ChatResponse, GatewayMeta
 from app.guardrails.pii import redact_pii
 from app.guardrails.injection import check_prompt_injection
 from app.router import select_model
-from app.providers import call_groq
+from app.providers import call_llm
 from app.budget import verify_api_key_and_rate_limit
 from app.audit import log_audit_event
 from app.guardrails.semantic import check_semantic_injection
@@ -69,15 +69,22 @@ async def chat(
 
 
     # Step 3: Route to fast or strong model
-    tier, model_name = select_model(safe_prompt, force_tier=request.force_tier)
+    if request.provider and request.model:
+        tier = "custom"
+        model_name = request.model
+    else:
+        tier, model_name = select_model(safe_prompt, force_tier=request.force_tier)
 
     # Measure gateway overhead BEFORE calling the external LLM
     gateway_ms = (time.perf_counter() - start_time) * 1000
 
     # Step 4: Call provider
     try:
-        llm_reply, estimated_cost = await call_groq(
-            safe_prompt, model_name, api_key=x_provider_key
+        llm_reply, estimated_cost = await call_llm(
+            safe_prompt,
+            model_name,
+            provider=request.provider,
+            api_key=x_provider_key,
         )
     except httpx.TimeoutException:
         total_ms = (time.perf_counter() - start_time) * 1000
