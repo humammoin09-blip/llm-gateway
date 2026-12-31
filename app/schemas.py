@@ -4,6 +4,8 @@ from typing import Optional
 class ChatRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=8000)
     force_tier: Optional[str] = Field(default=None, pattern="^(fast|strong)$")
+    provider: str | None = None
+    model: str | None = None
 
 class GatewayMeta(BaseModel):
     model_used: str
