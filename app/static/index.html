@@ -225,7 +225,13 @@
           body: JSON.stringify(payload)
         });
         const clientMs = (performance.now() - t0).toFixed(1);
-        const data = await res.json();
+        const raw = await res.text();
+            let data;
+            try {
+              data = JSON.parse(raw);
+            } catch {
+              data = { detail: raw };
+            }
 
         if (res.ok) {
           statusBadge.className = "badge ok";
