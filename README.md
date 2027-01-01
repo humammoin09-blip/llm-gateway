@@ -15,6 +15,7 @@ Frontier model safety filters protect against generic harmful content, not your 
 
 ---
 
+
 ##  Features
 
 - **PII Redaction (`app/guardrails/pii.py`):** Pre-compiled regex pass scrubs emails, phone numbers, credit card numbers, and API keys (`sk-`, `gsk_`, `AIza`) with `[REDACTED_*]` placeholders and records `pii_redacted_count`.
