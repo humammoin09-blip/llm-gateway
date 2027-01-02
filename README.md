@@ -13,6 +13,7 @@ Frontier model safety filters protect against generic harmful content, not your 
 - **Rate limiting:** Enforces per-caller sliding-window quotas (`X-API-Key`) in `app/budget.py`.
 - **Fail-fast cost savings:** Drops bad prompts with `400 Bad Request` before you pay for upstream input or output tokens.
 
+
 ---
 
 
